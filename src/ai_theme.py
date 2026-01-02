@@ -4,20 +4,25 @@ from google.genai import types
 from pydantic import BaseModel, TypeAdapter
 import time
 import os
+from pathlib import Path
 from dotenv import load_dotenv
 from tqdm import tqdm
 
-# --- CONFIGURATION ---
+# --- PATHS & CONFIGURATION ---
+ROOT_DIR = Path(__file__).resolve().parents[1]
+DATA_DIR = ROOT_DIR
 BATCH_SIZE = 5  # Reduced from 20 to 5 to prevent crashes
-load_dotenv()
+
+load_dotenv(ROOT_DIR / ".env")
 api_key = os.getenv("GEMINI_API_KEY")
 
 if not api_key:
     raise ValueError("❌ API Key not found in .env file")
 
 client = genai.Client(api_key=api_key)
-INPUT_FILE = 'diary_enriched_all.csv'
-OUTPUT_FILE = 'diary_enriched_final.csv'
+INPUT_FILE = DATA_DIR / 'diary_enriched_all.csv'
+OUTPUT_FILE = DATA_DIR / 'diary_enriched_final.csv'
+OUTPUT_FILE.parent.mkdir(parents=True, exist_ok=True)
 
 # --- SCHEMA ---
 class MovieAnalysis(BaseModel):
@@ -86,7 +91,7 @@ def process_batch(batch_df):
 # --- MAIN EXECUTION ---
 
 # 1. Load Existing Progress
-if os.path.exists(OUTPUT_FILE):
+if OUTPUT_FILE.exists():
     print(f"🔄 Found existing progress in {OUTPUT_FILE}. Resuming...")
     df_existing = pd.read_csv(OUTPUT_FILE)
     processed_ids = df_existing['Name'].tolist()
@@ -140,7 +145,7 @@ for start_idx in tqdm(range(0, len(movies_to_process), BATCH_SIZE), desc="Proces
 
     # 4. Save Checkpoint (After every batch)
     temp_df = pd.DataFrame(new_results)
-    write_header = not os.path.exists(OUTPUT_FILE)
+    write_header = not OUTPUT_FILE.exists()
     temp_df.drop(columns=['id_temp'], inplace=True, errors='ignore') # Clean up temp ID
     temp_df.to_csv(OUTPUT_FILE, mode='a', header=write_header, index=False)
     new_results = [] # Clear memory

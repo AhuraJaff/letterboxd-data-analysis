@@ -16,11 +16,11 @@ This repo contains a set of scripts and notebooks for loading Letterboxd diary e
 
 3. **Source data**: place your Letterboxd CSV exports (e.g., `diary.csv`) in the repo root. These files are listed in `.gitignore` so they remain local-only.
 
-## Key Files
+## Key Files (code now lives in `src/`)
 
-- `generate_themes.py` – batches the enriched diary through Google Gemini and writes `diary_enriched_all_with_themes.csv`.
-- `ai_theme.py` / `ai_theme_single.py` – per-movie Gemini tagging helpers (technically work, but the current plan is so slow/limited that they are not practical to run end-to-end).
-- `loged_movies_analysis.ipynb` – data prep + visualization notebook for the 2025 slice of the diary.
+- `src/ai_theme.py` – batches the diary through Gemini and writes `diary_enriched_final.csv` (extended metadata file).
+- `src/loged_movies_analysis.ipynb` – data prep + visualization notebook for the 2025 slice of the diary.
+- `src/add_data.ipynb` – helper notebook for data cleanup/import experiments.
 - `loged_movies_analysis.html` – **expected output example** produced from the notebook after execution; use it as a visual reference for the intended charts.
 
 ## Current Caveats
@@ -30,8 +30,8 @@ This repo contains a set of scripts and notebooks for loading Letterboxd diary e
 
 ## Workflow Overview
 
-1. Run `generate_themes.py` to enrich the diary CSV with AI-generated annotations.
-2. Open `loged_movies_analysis.ipynb`, execute all cells, and confirm the plots match the example stored in `loged_movies_analysis.html`.
+1. Run `python -m src.ai_theme` from the repo root to enrich the diary CSV with AI-generated annotations.
+2. Open `src/loged_movies_analysis.ipynb`, execute all cells, and confirm the plots match the example stored in `loged_movies_analysis.html`.
 3. Export refreshed HTML/PNG outputs for sharing or publishing.
 
 Feel free to adjust batching parameters, palettes, or KPIs to fit your own Letterboxd analysis goals.
