@@ -1,37 +1,145 @@
-# Letterboxd Data Analysis
+# Letterboxd Diary Analyser
 
-This repo contains a set of scripts and notebooks for loading Letterboxd diary exports, augmenting them with Gemini metadata, and visualizing yearly watching habits.
+Turn your [Letterboxd](https://letterboxd.com) diary export into a year-in-review report — either as a rich terminal printout or as an interactive Jupyter notebook with charts.
 
-## Getting Started
+---
 
-1. **Install dependencies** (inside the provided `.venv` or create your own):
+## Features
 
-   ```bash
-   pip install -r requirements.txt
-   ```
+- Enriches your raw diary CSV with full TMDB metadata: director, DP, writers, cast, genres, runtime, languages, and production countries
+- Generates a year-in-review terminal report with tables and bar charts right in your shell
+- Interactive Jupyter notebook with matplotlib/seaborn charts for deeper exploration
+- No AI services required — just a free [TMDB API key](https://www.themoviedb.org/settings/api)
 
-   > If you do not keep a requirements file handy, install the core tools directly: `pandas`, `python-dotenv`, `google-genai`, `seaborn`, `matplotlib`, `tqdm`.
+---
 
-2. **Environment variables**: add a `.env` file with `GEMINI_API_KEY=<your key>` for the AI tagging scripts.
+## Quick Start (Terminal)
 
-3. **Source data**: place your Letterboxd CSV exports (e.g., `diary.csv`) in the repo root. These files are listed in `.gitignore` so they remain local-only.
+The fastest way to get a report. No notebook, no setup beyond a TMDB key.
 
-## Key Files (code now lives in `src/`)
+**1. Get your Letterboxd diary**
 
-- `src/ai_theme.py` – batches the diary through Gemini and writes `diary_enriched_final.csv` (extended metadata file).
-- `src/loged_movies_analysis.ipynb` – data prep + visualization notebook for the 2025 slice of the diary.
-- `src/add_data.ipynb` – helper notebook for data cleanup/import experiments.
-- `loged_movies_analysis.html` – **expected output example** produced from the notebook after execution; use it as a visual reference for the intended charts.
+Go to **letterboxd.com → Profile → Import & Export → Export Your Data** and download the zip. Extract `diary.csv`.
 
-## Current Caveats
+**2. Get a TMDB API key**
 
-- **Gemini Quotas/Speed**: The `ai_theme.py` workflow technically runs, but with the existing quota it takes an impractical amount of time to finish. Increase quota/switch plans or use a faster model if you want to rely on it.
-- **Large files**: CSV datasets are ignored by git. If you need to share results, export only the lightweight HTML/PNG artifacts.
+Sign up for free at [themoviedb.org](https://www.themoviedb.org/settings/api). Takes about a minute.
 
-## Workflow Overview
+**3. Set up the project**
 
-1. Run `python -m src.ai_theme` from the repo root to enrich the diary CSV with AI-generated annotations.
-2. Open `src/loged_movies_analysis.ipynb`, execute all cells, and confirm the plots match the example stored in `loged_movies_analysis.html`.
-3. Export refreshed HTML/PNG outputs for sharing or publishing.
+```bash
+git clone <this-repo>
+cd letterboxd-data-analysis
 
-Feel free to adjust batching parameters, palettes, or KPIs to fit your own Letterboxd analysis goals.
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# macOS / Linux
+source .venv/bin/activate
+
+pip install pandas requests python-dotenv rich
+```
+
+**4. Run the report**
+
+```bash
+# Pass everything on the command line
+python src/report.py --csv path/to/diary.csv --tmdb-key YOUR_KEY
+
+# Or put your key in a .env file and skip --tmdb-key
+echo "TMDB_API_KEY=YOUR_KEY" > .env
+python src/report.py --csv path/to/diary.csv
+```
+
+The script enriches your diary (fetching from TMDB — allow a few minutes for large libraries), then prints your year-in-review directly in the terminal.
+
+### Options
+
+| Flag                   | Description                                                                                                               |
+| ---------------------- | ------------------------------------------------------------------------------------------------------------------------- |
+| `--csv PATH`           | Path to `diary.csv` (or a pre-enriched CSV). Defaults to `diary_enriched_all.csv` / `diary.csv` in the current directory. |
+| `--tmdb-key KEY`       | TMDB API key. Falls back to `TMDB_API_KEY` in `.env`.                                                                     |
+| `--year YEAR`          | Year to analyse. Defaults to the most recent year in the diary.                                                           |
+| `--save-enriched PATH` | Save the TMDB-enriched CSV to this path for future runs (skips re-fetching).                                              |
+
+### Tip: Save the enriched CSV once, reuse it
+
+```bash
+# First run: enrich and save
+python src/report.py --csv diary.csv --save-enriched diary_enriched_all.csv
+
+# Subsequent runs: instant (no API calls)
+python src/report.py --csv diary_enriched_all.csv --year 2024
+```
+
+---
+
+## Notebook Workflow (charts & deeper analysis)
+
+**1. Install the full dependencies**
+
+```bash
+pip install pandas requests python-dotenv rich matplotlib seaborn
+```
+
+**2. Enrich your diary**
+
+Open `src/add_data.ipynb` and run all cells. It reads `diary.csv` from the project root and writes `diary_enriched_all.csv`.
+
+> Set `TMDB_API_KEY` in a `.env` file in the project root before running.
+
+**3. Analyse**
+
+Open `src/loged_movies_analysis.ipynb`. Change `ANALYSIS_YEAR` in the first cell if needed, then run all cells to get:
+
+- Summary stats (watches, rewatches, unique directors, DPs, total runtime)
+- Decade distribution chart
+- Movie-age stats
+- Top directors, actors, genres, countries, and languages — each with a bar chart
+- Monthly and weekly activity charts
+- Day-of-week breakdown
+
+---
+
+## Project Structure
+
+```
+letterboxd-data-analysis/
+├── diary.csv                    ← your Letterboxd export (git-ignored)
+├── diary_enriched_all.csv       ← enriched with TMDB data (git-ignored)
+├── .env                         ← TMDB_API_KEY=... (git-ignored)
+├── src/
+│   ├── report.py                ← terminal CLI report
+│   ├── add_data.ipynb           ← enrichment notebook
+│   └── loged_movies_analysis.ipynb  ← analysis & charts notebook
+└── loged_movies_analysis.html   ← example output
+```
+
+---
+
+## Environment Variables
+
+Create a `.env` file in the project root:
+
+```
+TMDB_API_KEY=your_tmdb_api_key_here
+```
+
+---
+
+## Requirements
+
+| Package         | Purpose                       |
+| --------------- | ----------------------------- |
+| `pandas`        | Data manipulation             |
+| `requests`      | TMDB API calls                |
+| `python-dotenv` | `.env` file support           |
+| `rich`          | Terminal report formatting    |
+| `matplotlib`    | Charts (notebook only)        |
+| `seaborn`       | Chart styling (notebook only) |
+
+Install everything at once:
+
+```bash
+pip install pandas requests python-dotenv rich matplotlib seaborn
+```

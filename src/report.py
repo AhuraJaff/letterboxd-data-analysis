@@ -1,0 +1,399 @@
+"""
+Letterboxd Diary Analyser — terminal report
+Usage:
+    python src/report.py --csv diary.csv --tmdb-key YOUR_KEY [--year 2025]
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import sys
+import time
+from pathlib import Path
+
+import pandas as pd
+import requests
+from dotenv import load_dotenv
+from rich import box
+from rich.console import Console
+from rich.panel import Panel
+from rich.progress import Progress, SpinnerColumn, TextColumn, BarColumn, MofNCompleteColumn
+from rich.table import Table
+from rich.text import Text
+
+console = Console()
+
+# ── TMDB helpers ───────────────────────────────────────────────────────────────
+
+BASE = "https://api.themoviedb.org/3"
+_EMPTY: dict = {
+    "TMDB_ID": None, "Director": None, "DP": None, "Writers": None,
+    "Actors": None, "Genres": None, "Original Language": None,
+    "Spoken Languages": None, "Production Countries": None,
+    "Runtime": None, "Release Date": None, "Tagline": None, "Overview": None,
+}
+
+
+def _unique_preserve(seq: list) -> list:
+    seen, out = set(), []
+    for x in seq:
+        if x and x not in seen:
+            seen.add(x)
+            out.append(x)
+    return out
+
+
+def _tmdb_search(session: requests.Session, api_key: str, title: str, year) -> dict | None:
+    params: dict = {"api_key": api_key, "query": title}
+    if year and not pd.isna(year):
+        params["year"] = int(year)
+    r = session.get(f"{BASE}/search/movie", params=params, timeout=10)
+    r.raise_for_status()
+    results = r.json().get("results", [])
+    if not results and "year" in params:
+        params.pop("year")
+        r = session.get(f"{BASE}/search/movie", params=params, timeout=10)
+        r.raise_for_status()
+        results = r.json().get("results", [])
+    return results[0] if results else None
+
+
+def _tmdb_details(session: requests.Session, api_key: str, movie_id: int) -> dict:
+    r = session.get(
+        f"{BASE}/movie/{movie_id}",
+        params={"api_key": api_key, "append_to_response": "credits"},
+        timeout=10,
+    )
+    r.raise_for_status()
+    return r.json()
+
+
+def _enrich_row(session: requests.Session, api_key: str, row: pd.Series) -> dict:
+    hit = _tmdb_search(session, api_key, row["Name"], row.get("Year"))
+    if not hit:
+        return _EMPTY.copy()
+    d = _tmdb_details(session, api_key, hit["id"])
+    crew = d.get("credits", {}).get("crew", []) or []
+    cast = d.get("credits", {}).get("cast", []) or []
+    directors = _unique_preserve([c["name"] for c in crew if c.get("job") == "Director"])
+    dps = _unique_preserve([c["name"] for c in crew if c.get("job") in
+                            ("Director of Photography", "Cinematography", "Cinematographer")])
+    writers = _unique_preserve([c["name"] for c in crew if c.get("department") == "Writing"
+                                 or c.get("job") in ("Writer", "Screenplay", "Author", "Story", "Teleplay")])
+    actors = _unique_preserve([c["name"] for c in cast[:5]])
+    genres = _unique_preserve([g["name"] for g in d.get("genres", [])])
+    spoken = _unique_preserve([(l.get("english_name") or l.get("name")) for l in d.get("spoken_languages", [])])
+    countries = _unique_preserve([c["name"] for c in d.get("production_countries", [])])
+    return {
+        "TMDB_ID": hit.get("id"),
+        "Director": "; ".join(directors) or None,
+        "DP": "; ".join(dps) or None,
+        "Writers": "; ".join(writers) or None,
+        "Actors": "; ".join(actors) or None,
+        "Genres": "; ".join(genres) or None,
+        "Original Language": d.get("original_language"),
+        "Spoken Languages": "; ".join(spoken) or None,
+        "Production Countries": "; ".join(countries) or None,
+        "Runtime": d.get("runtime"),
+        "Release Date": d.get("release_date"),
+        "Tagline": d.get("tagline"),
+        "Overview": d.get("overview"),
+    }
+
+
+def enrich_diary(df: pd.DataFrame, api_key: str) -> pd.DataFrame:
+    """Fetch TMDB metadata for every row that is missing it."""
+    needs_enrichment = "TMDB_ID" not in df.columns or df["TMDB_ID"].isna().any()
+    if not needs_enrichment:
+        return df
+
+    session = requests.Session()
+    records: list[dict] = []
+
+    with Progress(
+        SpinnerColumn(),
+        TextColumn("[bold cyan]Fetching TMDB data…"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        console=console,
+        transient=True,
+    ) as progress:
+        task = progress.add_task("enrich", total=len(df))
+        for _, row in df.iterrows():
+            try:
+                records.append(_enrich_row(session, api_key, row))
+            except Exception:
+                records.append(_EMPTY.copy())
+            time.sleep(0.25)
+            progress.advance(task)
+
+    meta_df = pd.DataFrame(records)
+    # Merge: keep existing enriched columns if already present
+    for col in meta_df.columns:
+        if col not in df.columns:
+            df[col] = meta_df[col].values
+        else:
+            # Fill only missing values
+            mask = df[col].isna()
+            df.loc[mask, col] = meta_df.loc[mask, col].values
+    return df
+
+
+# ── Report helpers ──────────────────────────────────────────────────────────────
+
+def _explode_col(series: pd.Series, sep: str = ";") -> pd.Series:
+    return (
+        series.dropna().astype(str).str.split(sep).explode()
+        .str.strip().replace("", pd.NA).dropna()
+    )
+
+
+def _top_table(title: str, series: pd.Series, col_name: str,
+               value_name: str = "Count", n: int = 10) -> Table:
+    counts = series.value_counts().head(n)
+    tbl = Table(title=title, box=box.SIMPLE_HEAD, show_header=True,
+                header_style="bold magenta")
+    tbl.add_column("#", style="dim", width=3)
+    tbl.add_column(col_name)
+    tbl.add_column(value_name, justify="right", style="bold green")
+    for rank, (name, count) in enumerate(counts.items(), 1):
+        tbl.add_row(str(rank), str(name), str(count))
+    return tbl
+
+
+def _bar(value: int, maximum: int, width: int = 20) -> str:
+    filled = round(value / maximum * width) if maximum else 0
+    return "█" * filled + "░" * (width - filled)
+
+
+# ── Main report ────────────────────────────────────────────────────────────────
+
+def print_report(df_all: pd.DataFrame, year: int) -> None:
+    df = df_all[df_all["Watched Date"].dt.year == year].copy()
+
+    if df.empty:
+        console.print(f"[red]No diary entries found for {year}.[/red]")
+        return
+
+    console.print()
+    console.rule(f"[bold yellow]  Letterboxd — {year} Wrapped  ", style="yellow")
+    console.print()
+
+    # ── Summary ──────────────────────────────────────────────────────────────
+    rewatch_col = df.get("Rewatch")
+    rewatches = 0
+    if rewatch_col is not None:
+        rewatches = int(
+            rewatch_col.fillna("").astype(str).str.strip().str.lower()
+            .isin({"yes", "true", "y", "1"}).sum()
+        )
+
+    def _unique_count(col: str) -> int:
+        s = df.get(col)
+        if s is None:
+            return 0
+        ex = _explode_col(s)
+        return ex.nunique() if not ex.empty else 0
+
+    total_minutes = df["Runtime"].dropna().astype(float).sum() if "Runtime" in df.columns else 0
+
+    summary = Table(box=box.ROUNDED, show_header=False, padding=(0, 2))
+    summary.add_column("Metric", style="bold cyan")
+    summary.add_column("Value", style="bold white", justify="right")
+    summary.add_row("Total watches", str(len(df)))
+    summary.add_row("First-time watches", str(len(df) - rewatches))
+    summary.add_row("Rewatches", str(rewatches))
+    summary.add_row("Unique directors", str(_unique_count("Director")))
+    summary.add_row("Unique DPs", str(_unique_count("DP")))
+    if total_minutes:
+        summary.add_row("Total runtime", f"{total_minutes:,.0f} min  ({total_minutes/60:,.1f} hrs)")
+
+    console.print(Panel(summary, title="[bold]Summary", border_style="cyan"))
+
+    # ── Movie age ─────────────────────────────────────────────────────────────
+    release_years = None
+    if "Year" in df.columns:
+        yr = pd.to_numeric(df["Year"], errors="coerce")
+        if yr.notna().any():
+            release_years = yr
+    if release_years is None and "Release Date" in df.columns:
+        yr = pd.to_datetime(df["Release Date"], errors="coerce").dt.year
+        if yr.notna().any():
+            release_years = yr
+
+    if release_years is not None and not release_years.dropna().empty:
+        years = release_years.dropna().astype(int)
+        avg = years.mean()
+        age_tbl = Table(box=box.ROUNDED, show_header=False, padding=(0, 2))
+        age_tbl.add_column("", style="bold cyan")
+        age_tbl.add_column("", style="bold white", justify="right")
+        age_tbl.add_row("Avg release year", f"{avg:.1f}")
+        age_tbl.add_row("Median release year", f"{years.median():.1f}")
+        age_tbl.add_row("Newest film", str(int(years.max())))
+        age_tbl.add_row("Oldest film", str(int(years.min())))
+        age_tbl.add_row(f"Avg movie age ({year} − avg)", f"{year - avg:.1f} years")
+        console.print(Panel(age_tbl, title="[bold]Movie Age", border_style="magenta"))
+
+    # ── Top tables ────────────────────────────────────────────────────────────
+    sections = [
+        ("Director", "Top Directors", "Director", "Watches"),
+        ("Actors", "Top Actors", "Actor", "Appearances"),
+        ("Genres", "Top Genres", "Genre", "Entries"),
+        ("Production Countries", "Top Countries", "Country", "Entries"),
+        ("Spoken Languages", "Top Languages", "Language", "Entries"),
+    ]
+    for col, title, col_label, val_label in sections:
+        if col in df.columns:
+            series = _explode_col(df[col])
+            if not series.empty:
+                console.print(_top_table(title, series, col_label, val_label))
+
+    # ── Decade distribution ───────────────────────────────────────────────────
+    if release_years is not None and not release_years.dropna().empty:
+        decades = ((years // 10) * 10).astype(str) + "s"
+        decade_counts = decades.value_counts().sort_values(ascending=False).head(8)
+        max_d = decade_counts.max()
+        tbl = Table(title="Decades", box=box.SIMPLE_HEAD, header_style="bold magenta")
+        tbl.add_column("Decade")
+        tbl.add_column("Count", justify="right", style="bold green")
+        tbl.add_column("")
+        for d, c in decade_counts.items():
+            tbl.add_row(str(d), str(c), _bar(c, max_d))
+        console.print(tbl)
+
+    # ── Monthly activity ──────────────────────────────────────────────────────
+    monthly = (
+        df.copy()
+        .assign(month=lambda d: d["Watched Date"].dt.to_period("M"))
+        .groupby("month").size().sort_index()
+    )
+    if not monthly.empty:
+        max_m = monthly.max()
+        tbl = Table(title=f"Monthly Activity — {year}", box=box.SIMPLE_HEAD,
+                    header_style="bold magenta")
+        tbl.add_column("Month")
+        tbl.add_column("Entries", justify="right", style="bold green")
+        tbl.add_column("")
+        for period, count in monthly.items():
+            tbl.add_row(str(period), str(count), _bar(count, max_m))
+        console.print(tbl)
+
+    # ── Day-of-week ───────────────────────────────────────────────────────────
+    dow_order = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    dow_counts = (
+        df.copy()
+        .assign(weekday=lambda d: d["Watched Date"].dt.day_name())
+        .groupby("weekday").size()
+        .reindex(dow_order, fill_value=0)
+    )
+    max_w = dow_counts.max()
+    tbl = Table(title="Day of Week", box=box.SIMPLE_HEAD, header_style="bold magenta")
+    tbl.add_column("Day")
+    tbl.add_column("Entries", justify="right", style="bold green")
+    tbl.add_column("")
+    for day, count in dow_counts.items():
+        tbl.add_row(str(day), str(count), _bar(count, max_w))
+    console.print(tbl)
+
+    console.print()
+    console.rule(style="yellow")
+    console.print()
+
+
+# ── CLI entry-point ────────────────────────────────────────────────────────────
+
+def _parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(
+        prog="report",
+        description="Analyse your Letterboxd diary export and print a year-in-review report.",
+    )
+    parser.add_argument(
+        "--csv",
+        metavar="PATH",
+        help="Path to your Letterboxd diary CSV export (diary.csv). "
+             "If omitted the script looks for diary_enriched_all.csv or diary.csv in the current directory.",
+    )
+    parser.add_argument(
+        "--tmdb-key",
+        metavar="KEY",
+        help="TMDB API key. Can also be set via TMDB_API_KEY in a .env file.",
+    )
+    parser.add_argument(
+        "--year",
+        metavar="YEAR",
+        type=int,
+        default=None,
+        help="Year to analyse (default: most recent year in the diary).",
+    )
+    parser.add_argument(
+        "--save-enriched",
+        metavar="PATH",
+        default=None,
+        help="Save the enriched CSV to this path after fetching TMDB data.",
+    )
+    return parser.parse_args()
+
+
+def _resolve_csv(csv_arg: str | None) -> Path:
+    if csv_arg:
+        p = Path(csv_arg)
+        if not p.exists():
+            console.print(f"[red]File not found: {p}[/red]")
+            sys.exit(1)
+        return p
+    for name in ("diary_enriched_all.csv", "diary.csv"):
+        p = Path(name)
+        if p.exists():
+            return p
+    console.print("[red]No CSV file found. Pass --csv PATH.[/red]")
+    sys.exit(1)
+
+
+def main() -> None:
+    # Load .env from cwd or parent dirs
+    for d in [Path.cwd()] + list(Path.cwd().parents):
+        env_file = d / ".env"
+        if env_file.exists():
+            load_dotenv(env_file)
+            break
+
+    args = _parse_args()
+
+    api_key = args.tmdb_key or os.getenv("TMDB_API_KEY")
+    csv_path = _resolve_csv(args.csv)
+
+    console.print(f"\n[dim]Reading[/dim] {csv_path}")
+    df = pd.read_csv(csv_path)
+    df["Watched Date"] = pd.to_datetime(df["Watched Date"], errors="coerce")
+
+    needs_enrichment = "TMDB_ID" not in df.columns or df["TMDB_ID"].isna().all()
+    if needs_enrichment:
+        if not api_key:
+            console.print(
+                "[red]TMDB API key required to enrich the raw diary export.[/red]\n"
+                "Pass [bold]--tmdb-key YOUR_KEY[/bold] or set [bold]TMDB_API_KEY[/bold] in a .env file.\n"
+                "Get a free key at [link=https://www.themoviedb.org/settings/api]themoviedb.org[/link]"
+            )
+            sys.exit(1)
+        console.print("[yellow]Enriching diary with TMDB data — this may take a few minutes…[/yellow]")
+        df = enrich_diary(df, api_key)
+        if args.save_enriched:
+            out = Path(args.save_enriched)
+            df.to_csv(out, index=False)
+            console.print(f"[green]Enriched data saved → {out}[/green]")
+
+    year = args.year
+    if year is None:
+        valid = df["Watched Date"].dropna()
+        if valid.empty:
+            console.print("[red]No valid dates found in the CSV.[/red]")
+            sys.exit(1)
+        year = int(valid.dt.year.max())
+        console.print(f"[dim]Analysing most recent year:[/dim] {year}")
+
+    print_report(df, year)
+
+
+if __name__ == "__main__":
+    main()
