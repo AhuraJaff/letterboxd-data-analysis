@@ -169,15 +169,21 @@ def _bar(value: int, maximum: int, width: int = 20) -> str:
 
 # ── Main report ────────────────────────────────────────────────────────────────
 
-def print_report(df_all: pd.DataFrame, year: int) -> None:
-    df = df_all[df_all["Watched Date"].dt.year == year].copy()
+def print_report(df_all: pd.DataFrame, year: int | None) -> None:
+    if year is None:
+        df = df_all.copy()
+        label = "All Time"
+    else:
+        df = df_all[df_all["Watched Date"].dt.year == year].copy()
+        label = f"{year} Wrapped"
 
     if df.empty:
-        console.print(f"[red]No diary entries found for {year}.[/red]")
+        msg = "No diary entries found."
+        console.print(f"[red]{msg}[/red]")
         return
 
     console.print()
-    console.rule(f"[bold yellow]  Letterboxd — {year} Wrapped  ", style="yellow")
+    console.rule(f"[bold yellow]  Letterboxd — {label}  ", style="yellow")
     console.print()
 
     # ── Summary ──────────────────────────────────────────────────────────────
@@ -232,7 +238,8 @@ def print_report(df_all: pd.DataFrame, year: int) -> None:
         age_tbl.add_row("Median release year", f"{years.median():.1f}")
         age_tbl.add_row("Newest film", str(int(years.max())))
         age_tbl.add_row("Oldest film", str(int(years.min())))
-        age_tbl.add_row(f"Avg movie age ({year} − avg)", f"{year - avg:.1f} years")
+        ref_year = year if year is not None else pd.Timestamp.now().year
+        age_tbl.add_row(f"Avg movie age ({ref_year} − avg)", f"{ref_year - avg:.1f} years")
         console.print(Panel(age_tbl, title="[bold]Movie Age", border_style="magenta"))
 
     # ── Top tables ────────────────────────────────────────────────────────────
@@ -262,21 +269,32 @@ def print_report(df_all: pd.DataFrame, year: int) -> None:
             tbl.add_row(str(d), str(c), _bar(c, max_d))
         console.print(tbl)
 
-    # ── Monthly activity ──────────────────────────────────────────────────────
-    monthly = (
-        df.copy()
-        .assign(month=lambda d: d["Watched Date"].dt.to_period("M"))
-        .groupby("month").size().sort_index()
-    )
-    if not monthly.empty:
-        max_m = monthly.max()
-        tbl = Table(title=f"Monthly Activity — {year}", box=box.SIMPLE_HEAD,
-                    header_style="bold magenta")
-        tbl.add_column("Month")
+    # ── Activity over time ────────────────────────────────────────────────────
+    if year is None:
+        # All-time: group by year
+        activity = (
+            df.copy()
+            .assign(period=lambda d: d["Watched Date"].dt.year.astype("Int64").astype(str))
+            .groupby("period").size().sort_index()
+        )
+        act_title = "Yearly Activity — All Time"
+        act_col = "Year"
+    else:
+        activity = (
+            df.copy()
+            .assign(period=lambda d: d["Watched Date"].dt.to_period("M").astype(str))
+            .groupby("period").size().sort_index()
+        )
+        act_title = f"Monthly Activity — {year}"
+        act_col = "Month"
+    if not activity.empty:
+        max_a = activity.max()
+        tbl = Table(title=act_title, box=box.SIMPLE_HEAD, header_style="bold magenta")
+        tbl.add_column(act_col)
         tbl.add_column("Entries", justify="right", style="bold green")
         tbl.add_column("")
-        for period, count in monthly.items():
-            tbl.add_row(str(period), str(count), _bar(count, max_m))
+        for period, count in activity.items():
+            tbl.add_row(str(period), str(count), _bar(count, max_a))
         console.print(tbl)
 
     # ── Day-of-week ───────────────────────────────────────────────────────────
@@ -301,6 +319,50 @@ def print_report(df_all: pd.DataFrame, year: int) -> None:
     console.print()
 
 
+def _prompt_year(df: pd.DataFrame) -> int | None:
+    """Show available years and ask the user which one to analyse.
+    Returns None to mean 'all time'.
+    """
+    valid = df["Watched Date"].dropna()
+    if valid.empty:
+        console.print("[red]No valid dates found in the CSV.[/red]")
+        sys.exit(1)
+
+    available = sorted(valid.dt.year.dropna().astype(int).unique(), reverse=True)
+    counts = valid.dt.year.astype(int).value_counts()
+    total = len(df)
+
+    console.print()
+    tbl = Table(box=box.SIMPLE_HEAD, show_header=True, header_style="bold cyan",
+                title="Years in your diary")
+    tbl.add_column("#", style="dim", width=3)
+    tbl.add_column("Year", style="bold white")
+    tbl.add_column("Entries", justify="right", style="bold green")
+    tbl.add_row("0", "All time", str(total), style="italic")
+    for i, y in enumerate(available, 1):
+        tbl.add_row(str(i), str(y), str(counts.get(y, 0)))
+    console.print(tbl)
+
+    most_recent = available[0]
+    while True:
+        raw = console.input(
+            f"[bold cyan]Which year would you like to analyse?[/bold cyan] "
+            f"[dim](press Enter for {most_recent}, or 0 for all time)[/dim] "
+        ).strip().lower()
+        if raw == "":
+            return most_recent
+        if raw in ("0", "all", "a"):
+            return None
+        # Accept a raw year (e.g. "2023") or a row number (e.g. "2")
+        if raw.isdigit():
+            n = int(raw)
+            if n in available:
+                return n
+            if 1 <= n <= len(available):
+                return available[n - 1]
+        console.print("[red]Please enter a year, row number, or 0 / 'all' for all time.[/red]")
+
+
 # ── CLI entry-point ────────────────────────────────────────────────────────────
 
 def _parse_args() -> argparse.Namespace:
@@ -322,9 +384,8 @@ def _parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--year",
         metavar="YEAR",
-        type=int,
         default=None,
-        help="Year to analyse (default: most recent year in the diary).",
+        help="Year to analyse, e.g. 2024. Use 'all' for all-time stats. Defaults to interactive prompt.",
     )
     parser.add_argument(
         "--save-enriched",
@@ -383,14 +444,17 @@ def main() -> None:
             df.to_csv(out, index=False)
             console.print(f"[green]Enriched data saved → {out}[/green]")
 
-    year = args.year
-    if year is None:
-        valid = df["Watched Date"].dropna()
-        if valid.empty:
-            console.print("[red]No valid dates found in the CSV.[/red]")
+    raw_year = args.year
+    if raw_year is None:
+        year = _prompt_year(df)
+    elif str(raw_year).lower() in ("all", "0", "a"):
+        year = None
+    else:
+        try:
+            year = int(raw_year)
+        except ValueError:
+            console.print(f"[red]Invalid --year value: {raw_year!r}. Use a number or 'all'.[/red]")
             sys.exit(1)
-        year = int(valid.dt.year.max())
-        console.print(f"[dim]Analysing most recent year:[/dim] {year}")
 
     print_report(df, year)
 
