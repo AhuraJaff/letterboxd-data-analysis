@@ -1,11 +1,12 @@
 # Letterboxd Diary Analyser
 
-Turn your [Letterboxd](https://letterboxd.com) diary export into a year-in-review report — either as a rich terminal printout or as an interactive Jupyter notebook with charts.
+Turn your [Letterboxd](https://letterboxd.com) diary export into a year-in-review report — as a web page, a rich terminal printout, or an interactive Jupyter notebook with charts.
 
 ---
 
 ## Features
 
+- A local web page that shows your year at a glance. Drop your export on it, nothing to install
 - Enriches your raw diary CSV with full TMDB metadata: director, DP, writers, cast, genres, runtime, languages, and production countries
 - Generates a year-in-review terminal report with tables and bar charts right in your shell
 - Interactive Jupyter notebook with matplotlib/seaborn charts for deeper exploration
@@ -13,9 +14,25 @@ Turn your [Letterboxd](https://letterboxd.com) diary export into a year-in-revie
 
 ---
 
+## Quick Start (Web)
+
+The nicest way to look at it. Nothing to install, nothing to run.
+
+1. Go to **letterboxd.com → Profile → Import & Export → Export Your Data** and download the zip.
+2. Open `index.html` in your browser.
+3. Drop the zip on the page.
+
+Every block is one film, and a darker block has a higher rating. Point at a block to read it, click it to open the film on Letterboxd, and use the buttons below to stack the blocks by month, rating or decade. Click a name in the lists to see which films it stands for.
+
+Letterboxd leaves directors, actors, genres, languages and running times out of the export. To add them, paste a free [TMDB API key](https://www.themoviedb.org/settings/api) into the page and press **Fetch details**. **Save enriched CSV** then gives you a `diary_enriched_all.csv` that also works in the terminal report and the notebook.
+
+Your diary and your key stay in your browser. Titles and release years go to TMDB when you fetch, and the font comes from Google Fonts. Offline, the page uses a system font instead.
+
+---
+
 ## Quick Start (Terminal)
 
-The fastest way to get a report. No notebook, no setup beyond a TMDB key.
+No notebook, no setup beyond a TMDB key.
 
 **1. Get your Letterboxd diary**
 
@@ -108,11 +125,15 @@ letterboxd-data-analysis/
 ├── diary.csv                    ← your Letterboxd export (git-ignored)
 ├── diary_enriched_all.csv       ← enriched with TMDB data (git-ignored)
 ├── .env                         ← TMDB_API_KEY=... (git-ignored)
-├── src/
-│   ├── report.py                ← terminal CLI report
-│   ├── add_data.ipynb           ← enrichment notebook
-│   └── loged_movies_analysis.ipynb  ← analysis & charts notebook
-└── loged_movies_analysis.html   ← example output
+├── index.html                   ← web page, open it in a browser
+├── web/
+│   ├── app.js                   ← reads the export, draws the page, fetches from TMDB
+│   ├── style.css
+│   └── sample.js                ← made-up diary behind "Look around with a sample"
+└── src/
+    ├── report.py                ← terminal CLI report
+    ├── add_data.ipynb           ← enrichment notebook
+    └── loged_movies_analysis.ipynb  ← analysis & charts notebook
 ```
 
 ---

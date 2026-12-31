@@ -1,0 +1,250 @@
+/* One paper, one ink. Every year has its own pair, taken from the bars of a TV test card. */
+
+@property --paper { syntax: "<color>"; inherits: true; initial-value: #c7c8c3; }
+@property --ink   { syntax: "<color>"; inherits: true; initial-value: #0e0f0e; }
+
+[data-paper=grey]   { --paper: #c7c8c3; --ink: #0e0f0e; }
+[data-paper=yellow] { --paper: #f6d50f; --ink: #151000; }
+[data-paper=cyan]   { --paper: #0dd8f5; --ink: #001115; }
+[data-paper=green]  { --paper: #44e05f; --ink: #021203; }
+[data-paper=pink]   { --paper: #ff71bb; --ink: #16040d; }
+[data-paper=red]    { --paper: #ff5e47; --ink: #160302; }
+[data-paper=blue]   { --paper: #5e90fd; --ink: #030716; }
+
+:root {
+  --edge: clamp(1rem, 2.2vw, 2.5rem);
+  --bar: 4rem;       /* height of the year bars */
+  --strip: 7.25rem;  /* how much of the ground shows under the towers */
+  --move: cubic-bezier(.2, .85, .25, 1);
+  transition: --paper .4s, --ink .4s;
+}
+
+*, *::before { box-sizing: border-box; margin: 0; padding: 0; }
+[hidden] { display: none !important; }
+
+html {
+  background: var(--paper);
+  color: var(--ink);
+  font: 600 1.125rem/1.3 Archivo, "Helvetica Neue", Arial, sans-serif;
+  scrollbar-color: var(--ink) var(--paper);
+  -webkit-text-size-adjust: 100%;
+}
+::selection { background: var(--ink); color: var(--paper); }
+
+ul { list-style: none; }
+a { color: inherit; }
+button, input { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; }
+button { cursor: pointer; text-align: left; }
+
+/* Whatever you point at or tab to turns white, like the block under the pointer. That is why nothing needs an outline. */
+:focus-visible { outline: none; background: #fff !important; color: var(--ink) !important; }
+@media (hover: hover) {
+  button:not(:disabled):hover, a:not([aria-current]):hover { background: #fff !important; color: var(--ink) !important; }
+}
+
+
+/* ── Pieces ─────────────────────────────────────────────────────────────── */
+
+.ground { background: var(--ink); color: var(--paper); padding: 0 var(--edge); }
+
+/* The script sets size and width so that each line runs the full measure. */
+.headline {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  font-weight: 900;
+  line-height: .8;
+  letter-spacing: -.015em;
+  word-spacing: .1em;   /* the condensed cut closes its word gaps too far */
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+.headline span { align-self: flex-start; }
+.ruler { position: absolute; top: 0; visibility: hidden; font-size: 100px; white-space: pre; }
+
+.slab, .plain { display: inline-block; min-height: 2.75rem; padding: .6rem 1rem; line-height: 1.55rem; }
+.slab { background: var(--ink); color: var(--paper); }
+.ground .slab { background: var(--paper); color: var(--ink); }
+.slab:disabled { cursor: progress; }
+
+.lead { font-size: clamp(1.5rem, 2.4vw, 2.25rem); font-weight: 700; line-height: 1.12; max-width: 24em; text-wrap: balance; }
+.actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.note { font-size: 1rem; font-weight: 500; }
+
+/* A block: darker is rated higher, half height is not rated. */
+[data-stars="1"] { background: color-mix(in oklab, var(--ink) 34%, var(--paper)); }
+[data-stars="2"] { background: color-mix(in oklab, var(--ink) 46%, var(--paper)); }
+[data-stars="3"] { background: color-mix(in oklab, var(--ink) 59%, var(--paper)); }
+[data-stars="4"] { background: color-mix(in oklab, var(--ink) 77%, var(--paper)); }
+[data-stars="5"] { background: var(--ink); }
+[data-stars="0"] { background: linear-gradient(to top, var(--ink) 40%, transparent 40%); }
+
+
+/* ── Test card ──────────────────────────────────────────────────────────── */
+
+#landing { position: relative; min-height: 100svh; display: grid; grid-template-rows: 64svh 1fr; }
+.bars { display: flex; view-transition-name: bars; }
+.bars i { flex: 1; background: var(--paper); }
+#invitation { position: absolute; left: var(--edge); right: var(--edge); top: var(--edge); height: calc(64svh - var(--edge) * 2); }
+#landing .ground {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  align-content: center;
+  gap: 1.5rem 3rem;
+  padding-block: 2rem;
+}
+#landing .actions { align-self: center; justify-content: flex-end; }
+#problem { grid-column: 1 / -1; background: var(--paper); color: var(--ink); padding: .8rem 1rem; }
+#problem:empty { display: none; }
+
+
+/* ── Years ──────────────────────────────────────────────────────────────── */
+
+#years { display: flex; height: var(--bar); overflow-x: auto; scrollbar-width: none; view-transition-name: bars; }
+#years a {
+  flex: 1 0 4.25rem;
+  display: flex;
+  align-items: end;
+  padding: 0 var(--edge) .7rem;
+  background: var(--paper);
+  color: var(--ink);
+  font-weight: 800;
+  font-size: 1.25rem;
+  line-height: 1;
+  text-decoration: none;
+}
+#years .slab { flex: none; align-self: stretch; padding: 1.4rem var(--edge) 0; line-height: 1; }
+
+
+/* ── Sky: the headline and the towers ───────────────────────────────────── */
+
+.sky {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100svh - var(--bar) - var(--strip));
+  padding: var(--edge) var(--edge) 0;
+}
+#headline { height: clamp(8rem, 31svh, 26rem); }
+
+/* Fixed height, so the towers stay put while the words above them change. */
+.caption { display: flex; justify-content: space-between; align-items: center; gap: 2rem; height: 3.5rem; overflow: hidden; }
+.facts { display: flex; flex-wrap: wrap; gap: 0 2em; height: 1.3em; font-size: clamp(1.125rem, 1.7vw, 1.625rem); font-weight: 700; }
+.facts button { text-decoration: underline; text-underline-offset: .15em; }
+
+.legend { display: flex; flex: none; align-items: center; gap: 2px; font-size: 1rem; }
+.legend i { width: 1.6rem; height: .9rem; }
+.legend > span:first-child { margin-right: .4rem; }
+.legend > span:nth-child(7) { margin-left: .4rem; }
+#unrated { display: flex; align-items: center; gap: .4rem; margin-left: 1.2rem; }
+
+#chart { position: relative; flex: 1; min-height: 14rem; touch-action: pan-y; clip-path: inset(-100vh -100vw 0); }
+#chart:focus-visible { background: none !important; }
+#chart i {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: var(--w);
+  height: var(--h);
+  transition: transform .7s var(--move), width .5s var(--move), height .5s var(--move);
+}
+#chart.still i { transition: none; }
+#chart.picking i:not(.on) { opacity: .16; }
+#chart i.lit { background: #fff; opacity: 1 !important; }
+#chart b { position: absolute; font-weight: 800; line-height: 1; font-variant-numeric: tabular-nums; animation: arrive .3s .35s both; }
+@keyframes arrive { from { opacity: 0; } }
+
+
+/* ── Ground: what the towers stand on ───────────────────────────────────── */
+
+#axis { position: relative; height: 3.25rem; font-weight: 800; }
+#axis span { position: absolute; top: .8rem; line-height: 1; white-space: nowrap; }
+
+#lenses { display: flex; }
+#lenses button { min-height: 2.75rem; padding: 0 1rem; }
+#lenses button[aria-pressed=true] { background: var(--paper); color: var(--ink); }
+
+#lists { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3rem clamp(1.25rem, 2.4vw, 2.5rem); padding: 4rem 0 5rem; }
+#lists h2 { font-size: clamp(1.75rem, 2.6vw, 2.5rem); font-weight: 800; line-height: 1; margin-bottom: 1.1rem; }
+#lists button {
+  position: relative;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  width: 100%;
+  min-height: 2.75rem;
+  margin-top: 2px;
+  padding: .4rem .7rem;
+  line-height: 1.15;
+}
+#lists button::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: color-mix(in oklab, var(--paper) 30%, var(--ink));
+  transform: scaleX(var(--share));
+  transform-origin: left;
+}
+#lists button { isolation: isolate; }
+#lists button[aria-pressed=true] { background: var(--paper); color: var(--ink); }
+#lists button:is([aria-pressed=true], :focus-visible, :hover)::before { opacity: 0; }
+#lists span:last-child { font-weight: 800; font-variant-numeric: tabular-nums; }
+
+#tmdb { display: grid; grid-template-columns: minmax(0, 28rem) auto 1fr; align-items: end; gap: 1.5rem .5rem; padding: 4rem 0 5rem; }
+#tmdb .lead, #tmdb progress, #tmdb-status { grid-column: 1 / -1; }
+#tmdb .plain { justify-self: start; }
+#tmdb input { display: block; width: 100%; min-height: 2.75rem; margin-top: .4rem; padding: 0 1rem; background: color-mix(in oklab, var(--paper) 30%, var(--ink)); color: var(--paper); }
+#tmdb progress { appearance: none; border: 0; width: 100%; height: 1.5rem; background: color-mix(in oklab, var(--paper) 30%, var(--ink)); }
+#tmdb progress::-webkit-progress-bar { background: none; }
+#tmdb progress::-webkit-progress-value { background: var(--paper); }
+#tmdb progress::-moz-progress-bar { background: var(--paper); }
+#tmdb-status:empty { display: none; }
+
+
+/* ── Wall: every title, bigger if it was rated higher ───────────────────── */
+
+#wall { padding: 4.5rem var(--edge) 5rem; }
+#wall div { display: grid; grid-template-columns: clamp(4rem, 9vw, 9rem) 1fr; margin-bottom: .55em; font-size: var(--size); line-height: 1.04; }
+#wall h2 { font-size: inherit; font-weight: 900; line-height: inherit; }
+#wall p { font-weight: 800; font-stretch: 84%; letter-spacing: -.01em; }
+#wall a, #wall p > span { display: inline-block; max-width: 100%; text-decoration: none; margin-right: .35em; }
+#wall small { font-size: max(.42em, .8rem); font-weight: 600; letter-spacing: 0; margin-left: .35em; font-stretch: 100%; }
+
+footer { padding-block: 2.5rem !important; }
+footer .actions { margin-left: 0; }
+footer .note { margin-top: 1.5rem; max-width: 60ch; }
+
+
+/* ── Smaller windows ────────────────────────────────────────────────────── */
+
+@media (max-width: 62rem) {
+  #lists { grid-template-columns: 1fr 1fr; }
+  #landing .ground { grid-template-columns: 1fr; }
+  #landing .actions { justify-content: flex-start; }
+  .caption { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .5rem; height: 5.25rem; padding-top: .9rem; }
+}
+@media (max-width: 40rem) {
+  :root { --bar: 3.25rem; }
+  #years a { padding-inline: .75rem; font-size: 1.0625rem; }
+  #headline { height: 24svh; }
+  .caption { gap: .4rem; height: 7rem; padding-top: .7rem; }
+  .legend i { width: 1.1rem; }
+  .actions .plain, #tmdb .plain { padding-inline: 0; margin-right: 1rem; }
+  #years .slab span { display: none; }
+  .facts { gap: 0 1.2em; height: 3.9em; align-content: flex-start; }
+  #lists, #tmdb { grid-template-columns: 1fr; }
+  #tmdb .slab { justify-self: start; }
+  #axis, #chart b { font-size: .8125rem; }
+}
+
+@media (max-height: 44rem) and (min-width: 40rem) {
+  #headline { height: 26svh; min-height: 6rem; }
+  #chart { min-height: 9rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root, #chart i { transition: none; }
+  #chart b { animation: none; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
