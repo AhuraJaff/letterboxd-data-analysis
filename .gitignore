@@ -6,3 +6,4 @@ diary.csv
 diary_enriched_all.csv
 diary_enriched_all_with_themes.csv
 diary_2025_enriched_first100.csv
+.wrangler
