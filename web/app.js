@@ -527,9 +527,41 @@ async function tmdb(path, params, key, tries = 5) {
   return answer.ok ? answer.json() : {};
 }
 
-async function lookUp({ Name: query, Year: year }, key) {
-  const first = async params => (await tmdb('/search/movie', params, key)).results?.[0];
-  const hit = (year && await first({ query, year })) || await first({ query });
+/** A title without case, accents and punctuation. */
+const plain = title => title.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '').toLowerCase() || title;
+
+/**
+ * The film a diary row means, or null when TMDB does not clearly have it: no details are better than those of another film.
+ * TMDB looks for the words in every title a film has and puts popular films first, so its first answer may well be another film.
+ */
+async function findFilm(title, year, key) {
+  const search = params => tmdb('/search/movie', { query: title, ...params }, key);
+  const named = titles => titles.some(t => t && plain(t) === plain(title));
+  const same = film => named([film.title, film.original_title]);
+  const yearsLater = film => parseInt(film.release_date) - year;
+  if (year) {
+    // Letterboxd goes by the first showing anywhere. TMDB searches the years of all showings, but dates a film by its run in cinemas.
+    // So it may date the right film later than the diary does, never earlier. Anything earlier is an old film that was shown again.
+    const { results = [] } = await search({ year });
+    const films = results.filter(film => yearsLater(film) >= 0);
+    // If several share title and year, the one with the most votes is the likeliest.
+    const [hit] = films.filter(same).sort((a, b) => b.vote_count - a.vote_count);
+    if (hit) return hit;
+    // TMDB may list it under another name. The search finds it by any of its names, but does not say by which.
+    for (const film of films.slice(0, 3)) {
+      const { alternative_titles: others, translations } = await tmdb(`/movie/${film.id}`, { append_to_response: 'alternative_titles,translations' }, key);
+      const english = translations?.translations.filter(t => t.iso_639_1 === 'en').map(t => t.data);
+      if (named([...others?.titles ?? [], ...english ?? []].map(t => t.title))) return film;
+    }
+  }
+  // Without a year, or when TMDB has moved the film to the next year since: only one that shares its title with no other.
+  const { results = [], total_pages: pages = 1 } = await search();
+  const [film, another] = results.filter(same);
+  return film && !another && pages === 1 && (!year || [0, 1].includes(yearsLater(film))) ? film : null;
+}
+
+async function lookUp({ Name: title, Year: year }, key) {
+  const hit = await findFilm(title, parseInt(year), key);
   if (!hit) return null;
   const film = await tmdb(`/movie/${hit.id}`, { append_to_response: 'credits' }, key);
   const { crew = [], cast = [] } = film.credits ?? {};
@@ -551,7 +583,7 @@ async function lookUp({ Name: query, Year: year }, key) {
   };
 }
 
-/** Films TMDB was asked about and does not have. Asking again would not help. */
+/** Films TMDB was asked about and does not clearly have. Asking again would not help. */
 const strays = () => new Set(JSON.parse(localStorage.getItem(KEPT.strays) ?? '[]'));
 const withoutDetails = () => Map.groupBy(state.rows.filter(r => !hasDetails(r)), filmKey);
 const lacking = () => { const lost = strays(); return new Map([...withoutDetails()].filter(([key]) => !lost.has(key))); };
@@ -643,7 +675,7 @@ function render(options) {
   $('footnote').textContent = [
     state.sample && 'The films in this sample are real, the dates and ratings are made up.',
     !state.kept && 'This diary is too big for the browser to keep, so save the CSV and load that next time.',
-    unknown.length && `Not on TMDB: ${unknown.join(', ')}.`,
+    unknown.length && `Not found on TMDB: ${unknown.join(', ')}.`,
     'Film details come from TMDB, which neither endorses nor certifies this page.',
   ].filter(Boolean).join(' ');
 }

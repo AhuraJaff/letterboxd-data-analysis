@@ -10,6 +10,7 @@ import argparse
 import os
 import sys
 import time
+import unicodedata
 from pathlib import Path
 
 import pandas as pd
@@ -44,25 +45,64 @@ def _unique_preserve(seq: list) -> list:
     return out
 
 
+def _plain(title: str) -> str:
+    """A title without case, accents and punctuation."""
+    return "".join(c for c in unicodedata.normalize("NFKD", title) if c.isalnum()).lower() or title
+
+
 def _tmdb_search(session: requests.Session, api_key: str, title: str, year) -> dict | None:
-    params: dict = {"api_key": api_key, "query": title}
-    if year and not pd.isna(year):
-        params["year"] = int(year)
-    r = session.get(f"{BASE}/search/movie", params=params, timeout=10)
-    r.raise_for_status()
-    results = r.json().get("results", [])
-    if not results and "year" in params:
-        params.pop("year")
+    """Find the film a diary row means, or None when TMDB does not clearly have it.
+
+    No details are better than those of another film. TMDB looks for the words in every
+    title a film has and puts popular films first, so its first result may well be another
+    film. Keep this in step with findFilm() in web/app.js.
+    """
+    year = int(year) if year and not pd.isna(year) else None
+
+    def search(**extra) -> dict:
+        params = {"api_key": api_key, "query": title, **extra}
         r = session.get(f"{BASE}/search/movie", params=params, timeout=10)
         r.raise_for_status()
-        results = r.json().get("results", [])
-    return results[0] if results else None
+        return r.json()
+
+    def named(titles) -> bool:
+        return any(t and _plain(t) == _plain(title) for t in titles)
+
+    def same(film: dict) -> bool:
+        return named([film.get("title"), film.get("original_title")])
+
+    def years_later(film: dict) -> int:
+        return int((film.get("release_date") or "0")[:4]) - year
+
+    if year:
+        # Letterboxd goes by the first showing anywhere. TMDB searches the years of all
+        # showings, but dates a film by its run in cinemas. So it may date the right film
+        # later than the diary does, never earlier: that is an old film that was shown again.
+        films = [f for f in search(year=year).get("results", []) if years_later(f) >= 0]
+        hits = [f for f in films if same(f)]
+        if hits:
+            # If several share title and year, the one with the most votes is the likeliest
+            return max(hits, key=lambda f: f.get("vote_count", 0))
+        # TMDB may list it under another name. The search finds it by any, but does not say which.
+        for film in films[:3]:
+            d = _tmdb_details(session, api_key, film["id"], "alternative_titles,translations")
+            others = d.get("alternative_titles", {}).get("titles", [])
+            english = [t["data"] for t in d.get("translations", {}).get("translations", [])
+                       if t.get("iso_639_1") == "en"]
+            if named(t.get("title") for t in others + english):
+                return film
+
+    # No year, or TMDB has moved the film to the next year since: only one that shares its title with no other
+    found = search()
+    hits = [f for f in found.get("results", []) if same(f)]
+    sure = len(hits) == 1 and found.get("total_pages", 1) == 1
+    return hits[0] if sure and (not year or years_later(hits[0]) in (0, 1)) else None
 
 
-def _tmdb_details(session: requests.Session, api_key: str, movie_id: int) -> dict:
+def _tmdb_details(session: requests.Session, api_key: str, movie_id: int, extra: str = "credits") -> dict:
     r = session.get(
         f"{BASE}/movie/{movie_id}",
-        params={"api_key": api_key, "append_to_response": "credits"},
+        params={"api_key": api_key, "append_to_response": extra},
         timeout=10,
     )
     r.raise_for_status()
