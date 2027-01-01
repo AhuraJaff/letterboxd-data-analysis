@@ -128,7 +128,7 @@ button { cursor: pointer; text-align: left; }
 
 /* Fixed height, so the towers stay put while the words above them change. */
 .caption { display: flex; justify-content: space-between; align-items: center; gap: 2rem; height: 3.5rem; overflow: hidden; }
-.facts { display: flex; flex-wrap: wrap; gap: 0 2em; height: 1.3em; font-size: clamp(1.125rem, 1.7vw, 1.625rem); font-weight: 700; }
+.facts { display: flex; flex-wrap: wrap; gap: 0 2em; height: 1.3em; overflow: hidden; font-size: clamp(1.125rem, 1.7vw, 1.625rem); font-weight: 700; }
 .facts button { text-decoration: underline; text-underline-offset: .15em; }
 
 .legend { display: flex; flex: none; align-items: center; gap: 2px; font-size: 1rem; }
@@ -218,11 +218,14 @@ footer .note { margin-top: 1.5rem; max-width: 60ch; }
 
 /* ── Smaller windows ────────────────────────────────────────────────────── */
 
+/* Below this the facts and the legend no longer fit on one line. */
+@media (max-width: 84rem) {
+  .caption { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .5rem; height: 5.25rem; padding-top: .9rem; }
+}
 @media (max-width: 62rem) {
   #lists { grid-template-columns: 1fr 1fr; }
   #landing .ground { grid-template-columns: 1fr; }
   #landing .actions { justify-content: flex-start; }
-  .caption { flex-direction: column; justify-content: flex-start; align-items: flex-start; gap: .5rem; height: 5.25rem; padding-top: .9rem; }
 }
 @media (max-width: 40rem) {
   :root { --bar: 3.25rem; }

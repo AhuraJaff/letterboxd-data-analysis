@@ -1,0 +1,12 @@
+{
+  // Must match the Worker's name in the Cloudflare dashboard.
+  "name": "letterboxd-data-analysis",
+  "compatibility_date": "2026-12-30",
+  // There is no Worker script and no build: the site is the files in web/.
+  // Nothing outside that folder is uploaded, so a diary or .env next to it stays private.
+  "assets": {
+    "directory": "./web"
+  },
+  // Builds of other branches run `wrangler preview`, which fails without this.
+  "previews": {}
+}
